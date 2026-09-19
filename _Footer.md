@@ -1,0 +1,1 @@
+[Repository](https://github.com/Ragmux/ragmux) · [Website](https://ragmux.com) · [Documentation](https://ragmux.com/docs/) · [Releases](https://github.com/Ragmux/ragmux/releases) · [Issues](https://github.com/Ragmux/ragmux/issues) · [License (AGPL-3.0-or-later)](https://github.com/Ragmux/ragmux/blob/main/LICENSE)
