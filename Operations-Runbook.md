@@ -213,6 +213,12 @@ Full metric set and trace configuration:
   `degraded` entry that isn't a deploy signal — alerting on any non-empty `degraded`
   array pages forever on a split install with `pg_search` selected somewhere.
 
+A ready-made Prometheus rule file covering the gateway being down or unready, 5xx and
+upstream error rates, a stuck ingest backlog, dropped metric series, budgets nearly
+exhausted and retention lag ships with the repository as
+[`deploy/prometheus/alerts.yaml`](https://github.com/Ragmux/ragmux/blob/main/deploy/prometheus/alerts.yaml)
+(from v0.4.2). Load it as a starting point and tune the thresholds to your traffic.
+
 Full metric reference: [Observability](https://ragmux.com/docs/observability/).
 
 ## 9. PgBouncer

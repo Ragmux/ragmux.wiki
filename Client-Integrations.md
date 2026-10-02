@@ -116,6 +116,41 @@ llm = OpenAILike(
 Both take Ragmux for an ordinary OpenAI-compatible endpoint and need nothing else — the
 same streaming caveat as the raw SDKs above still applies underneath either wrapper.
 
+**Embeddings are not available through the gateway yet.** Ragmux does not serve
+`/v1/embeddings` (planned for v0.5), so `OpenAIEmbeddings` (LangChain) and
+`OpenAIEmbedding` (LlamaIndex) pointed at `http://localhost:8765/v1` will fail. Use these
+wrappers for chat only, and embed with a provider's own endpoint. The embedding model a RAG
+store uses is configured inside Ragmux and is separate from anything the client library
+does.
+
+## Other OpenAI-compatible providers (`custom_openai`)
+
+Mistral, xAI and Groq all speak the Chat Completions wire format, so each is one
+`custom_openai` connection. `base_url` is used exactly as given, so include the version
+path. The URLs below are taken from each provider's own documentation as of 2026-10-01;
+replace `<model-id>` with a model name from the provider's current list.
+
+```bash
+# Mistral
+curl -s localhost:8765/admin/api/models -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "name": "mistral", "provider_type": "custom_openai",
+  "base_url": "https://api.mistral.ai/v1", "api_key": "...", "model_name": "<model-id>"}'
+
+# xAI
+curl -s localhost:8765/admin/api/models -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "name": "xai", "provider_type": "custom_openai",
+  "base_url": "https://api.x.ai/v1", "api_key": "...", "model_name": "<model-id>"}'
+
+# Groq (note the /openai segment)
+curl -s localhost:8765/admin/api/models -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "name": "groq", "provider_type": "custom_openai",
+  "base_url": "https://api.groq.com/openai/v1", "api_key": "...", "model_name": "<model-id>"}'
+```
+
+Clients then use the project's token as before; the upstream is chosen by the model
+connection assigned to the project. `AUTH` is the admin header from
+[Provider Setup](Provider-Setup).
+
 ## Ragmux-specific surface
 
 Beyond the OpenAI-compatible core, a few things exist only in Ragmux and are worth
