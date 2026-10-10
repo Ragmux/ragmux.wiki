@@ -59,5 +59,5 @@ release.
 
 ---
 
-This wiki describes `main`; the current release is v0.4.1. Ragmux is licensed under
+This wiki describes `main`; the current release is v0.4.2. Ragmux is licensed under
 AGPL-3.0-or-later. More at [ragmux.com](https://ragmux.com).

@@ -184,6 +184,10 @@ ones when that limit is configured, the RAG ones when the project has a store:
 | `x-ragmux-rag-sources` | JSON array of `{document_id, filename, section, page, score}`, present once `x-ragmux-rag-hits` is above `0`; trimmed to stay under 2 KB |
 | `x-ratelimit-limit-requests` / `-remaining-requests` / `-reset-requests` | the requests-per-minute budget, OpenAI-shaped |
 | `x-ragmux-budget-daily-remaining` / `-monthly-remaining` | tokens left in the project's or key's token budget |
+| `Retry-After` | seconds (or an HTTP date) to wait; set on every gateway `429`, and relayed from the provider on upstream errors |
+| `X-Request-Id` | the gateway's own id for the request, to quote when matching a response to the logs |
+| `X-Ragmux-Projects` | on a gateway key that grants several projects: the valid values for `X-Ragmux-Project` (see above) |
+| `Warning` | `299 ragmux "…"` — a request part the gateway ignored, e.g. `response_format` on an Anthropic connection |
 
 Reading any of these from a browser needs `CORS_ORIGINS` set — that's what puts them in
 `Access-Control-Expose-Headers`. Without it the response still carries the headers, but
@@ -218,6 +222,12 @@ code that accumulates `arguments` by concatenating string fragments across delta
 works either way (concatenating one complete string is a no-op), but code that assumes
 at least two fragments will hang waiting for a second one that never comes.
 
+On a Gemini connection a tool call may also carry `tool_calls[].ragmux_signature`, an
+opaque value (streamed and non-streamed alike). When you send the conversation back with
+the assistant's tool-call message, **echo `ragmux_signature` back unchanged**: Gemini 3
+thinking models can answer `400` to a tool round whose signature went missing. A client
+that rebuilds tool calls by hand has to copy the field. Other providers never see it.
+
 **Vision.** OpenAI-shaped image content parts —
 `{"type":"image_url","image_url":{"url":"…"}}` — accept either an inline `data:` URL or
 a remote one. Which providers fetch a remote URL themselves versus need it downloaded by
@@ -232,6 +242,11 @@ limiter, `budget_daily` or `budget_monthly` for a spend cap; `scope` says whethe
 the project's or the key's tier that denied the request. Back off and retry after the
 header — the standard OpenAI SDKs already do this automatically. What each code means
 and how to raise the corresponding limit is on [Troubleshooting](Troubleshooting).
+
+Honour `Retry-After` on provider errors too. A provider's `Retry-After` — seconds or an
+HTTP date — is passed through unchanged on any non-2xx upstream answer, a `503`/`504` or a
+`4xx` included; a malformed value is dropped. It reaches the client on non-streaming
+errors and on errors before a stream starts.
 
 ---
 

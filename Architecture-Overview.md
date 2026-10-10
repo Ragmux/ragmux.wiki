@@ -62,6 +62,7 @@ of sync with the first, and no broker to lose messages from.
 | `tracing` | OTLP/HTTP span export over the standard library |
 | `obs` | The metric set itself, its labels, and the HTTP middleware that records them |
 | `maintenance` | The periodic retention job that trims request logs |
+| `pricing` | The built-in price table (`prices.json`) behind cost estimates |
 | `netguard` | Keeps outbound provider calls away from private and local networks (SSRF protection for operator-entered base URLs) |
 | `bm25` | The ParadeDB BM25 analyser/tokenizer configuration |
 
@@ -126,7 +127,14 @@ system you're reading:
 
 ## Decisions on record
 
-The full record is [`.ssot/ADR.md`](https://github.com/Ragmux/ragmux/blob/main/.ssot/ADR.md) (the entries themselves are written in Turkish).
+The maintainers number the architecture decisions they take. The foundational ones are
+described in the sections above rather than repeated here: one PostgreSQL database with
+`pgvector` and no second datastore ([The shape](#the-shape)), the all-in-one image next to
+the scalable `-app` image ([Deployment topologies](#deployment-topologies)), provider
+adapters that all answer in the OpenAI schema ([Life of a request](#life-of-a-request)),
+BM25 through `pg_search` as an optional backend with a `pgvector` fallback, and
+credentials encrypted at rest under `SECRET_KEY` ([State](#state)). The decisions below
+are the ones whose effect you can observe from the outside.
 
 - **ADR-001 — `/readyz` treats an old replica as ready under a newer schema.** A rolling
   update briefly has old and new code running against the migrated schema together; the

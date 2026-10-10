@@ -45,8 +45,10 @@ becomes a block in each. Two limits that show up in practice:
   the upload response.
 - **PDF parsing runs isolated**, in a disposable `ragmux pdf-extract` child process, so a
   malformed or adversarial PDF can only take down its own parse job. It gets 60 seconds
-  and 2000 pages; go past either and the document is marked `failed` with the reason
-  recorded, not silently truncated.
+  and 2000 pages, and the two limits behave differently. Past 60 seconds the document is
+  marked `failed` with the reason recorded. Pages beyond the 2000th are **silently
+  ignored**: the document still ingests as `ready`, with only its first 2000 pages
+  searchable, so split a longer PDF yourself if the tail matters.
 
 Watch `GET /admin/api/rag-stores/{id}/documents` for `status` — `pending` →
 `processing` → `ready` or `failed` — before you assume a document is searchable.
@@ -99,7 +101,13 @@ A few things worth knowing before you flip it:
   ingestion writes, so switch during a quiet period, not mid-upload.
 - `fts_config` (default `simple`) is **silently ignored** once `search_backend` is
   `pg_search` — the BM25 index is global and tokenises once at index time, so there's no
-  per-store query-time configuration left to apply.
+  per-store query-time configuration left to apply. The search response echoes the
+  store's `fts_config` so that stays visible.
+- On the **`pgvector` backend** it matters the other way round. Chunks are always indexed
+  with `simple`, so a stemming config (`english`, say) parses queries into stems the index
+  never holds and can miss matches in hybrid search. Since 0.4.2 Ragmux logs a warning when
+  such a config is saved or at startup, and the admin API response carries it; behavior is
+  unchanged, and `simple` is the setting to keep until per-store indexing languages arrive.
 - **Saving `search_backend: "pg_search"` on a server without the extension is refused
   outright**, with `400` naming the extension — check
   `GET /admin/api/search-backends` first if you're not sure it's installed. The automatic

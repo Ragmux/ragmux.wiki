@@ -1,14 +1,14 @@
 # Contributing and Development
 
 House rules, issue etiquette and the pull request checklist live in
-[CONTRIBUTING.md](https://github.com/Ragmux/.github/blob/main/CONTRIBUTING.md) — read
+[CONTRIBUTING.md](https://github.com/Ragmux/ragmux/blob/main/CONTRIBUTING.md) — read
 that first. This page is the part specific to Ragmux: what to install, what the local
-loop looks like, and the two contracts (migrations, `.ssot/`) a pull request is expected
+loop looks like, and the contract (additive migrations) a pull request is expected
 to respect.
 
 ## Prerequisites
 
-**Go 1.27.1+** (`go.mod` pins the toolchain — an older 1.27.0 is refused) and **Docker**
+**Go 1.27.1+** (`go.mod` requires go 1.27.1) and **Docker**
 — Docker only for the local Postgres, not for running the gateway itself; `make run`
 builds a plain binary.
 
@@ -47,13 +47,21 @@ go vet ./...
 golangci-lint run ./...     # v2, config in .golangci.yml
 govulncheck ./...
 make test
-make test-paradedb          # CI runs this as a second job, against a ParadeDB service
+make test-paradedb          # CI runs this as a separate job, against a ParadeDB service
 node --check /tmp/dash.js   # after extracting web/index.html's inline <script> block
+promtool check rules deploy/prometheus/alerts.yaml   # when you touch the alert rules
 ```
 
-A third CI job builds all three Docker images (`Dockerfile`, `Dockerfile.aio`,
-`Dockerfile.aio.paradedb`) without pushing them, so a change that breaks one of the
-builds still fails CI even though `make test` never touches Docker. Touching the
+The workflow has more jobs than the commands above. `test` carries the formatting, vet, lint and
+`govulncheck` steps, the test suite and the dashboard syntax check; `test-paradedb` is the same suite against ParadeDB;
+`alert-rules` runs `promtool check rules` on `deploy/prometheus/alerts.yaml` (CI uses the
+`promtool` inside the Prometheus image, so there is nothing to install to match it); and
+`locale` compares full-text lexemes between the all-in-one and the split PostgreSQL
+servers, because Turkish case folding depends on each database's locale. A `docker` job
+builds all three Docker images (`Dockerfile`, `Dockerfile.aio`, `Dockerfile.aio.paradedb`)
+without pushing them, so a change that breaks one of the builds still fails CI even though
+`make test` never touches Docker. On pull requests, `docs-sync-reminder` also warns
+(without failing) when the change touches files that ragmux.com copies into its docs. Touching the
 dashboard's inline script in `web/index.html`: the `node --check` step above is what
 actually catches a syntax error in it — `make test` never parses that file.
 
@@ -63,9 +71,9 @@ actually catches a syntax error in it — `make test` never parses that file.
 cmd/ragmux/           entrypoint, HTTP server, admin bootstrap
 internal/config/      environment configuration
 internal/store/       PostgreSQL schema, migrations, encryption, pgvector search
-internal/provider/    OpenAI-compatible, Anthropic, Gemini, Ollama adapters + embedders
+internal/provider/    OpenAI-compatible, Anthropic, Gemini, Ollama adapters + embedders + rerankers
 internal/rag/         parsing, chunking, ingestion worker, retrieval, reranking
-internal/gateway/     /v1 proxy, RAG injection, metrics
+internal/gateway/     /v1 proxy, RAG injection
 internal/limits/      per-project rate limits, token budgets, usage counters
 internal/admin/       /admin REST API + dashboard hosting
 web/                  dashboard (index.html, vanilla JS) and its fonts, embedded in the binary
@@ -114,18 +122,10 @@ not by itself protect against. Check what the column can already hold before add
 
 ## How decisions are recorded
 
-The repository keeps its own record under `.ssot/`, independent of this wiki:
-
-- **`PRD.md`** — what the product does and does not do; the authority when a behavior is
-  in question.
-- **`ADR.md`** — numbered architecture decisions. A reverted decision is never deleted,
-  only marked reverted with a pointer to the ADR that replaced it.
-- **`plans/`** — phase-by-phase implementation plans for larger pieces of work.
-
-(These records are kept in Turkish — a deliberate choice for this project, not an
-oversight.) If your change touches behavior an ADR already covers, say so in the pull
-request; a handful of the decisions currently on record are summarized in English on
+The maintainers number the architecture decisions they take and never delete a reverted
+one. A handful of the decisions currently in force are summarized on
 [Architecture Overview → Decisions on record](Architecture-Overview#decisions-on-record).
+If your change touches behavior one of them covers, say so in the pull request.
 
 ## Pull requests
 
@@ -133,7 +133,7 @@ Open an issue first for a feature — not for a typo, a broken link or an obviou
 default, which can go straight to a pull request. A behavior change belongs in
 `CHANGELOG.md` under `Unreleased`, and the pull request description says where the test
 for it lives. The full checklist — commit style, licensing, one topic per pull request —
-is in [CONTRIBUTING.md](https://github.com/Ragmux/.github/blob/main/CONTRIBUTING.md).
+is in [CONTRIBUTING.md](https://github.com/Ragmux/ragmux/blob/main/CONTRIBUTING.md).
 
 ## Security issues
 

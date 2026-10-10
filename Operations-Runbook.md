@@ -189,10 +189,20 @@ Traces go out over OTLP/HTTP; bring up a Collector with the overlay:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.otel.yml up -d
+# split or scaled layout, where several replicas export into one Collector:
+docker compose -f docker-compose.split.yml -f docker-compose.otel.yml up -d
 ```
 
 Full metric set and trace configuration:
 [Observability](https://ragmux.com/docs/observability/).
+
+Since 0.4.2, chat completion spans carry the OpenTelemetry GenAI attributes
+(`gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`,
+`gen_ai.response.model`, `gen_ai.response.finish_reasons`,
+`gen_ai.usage.cache_read.input_tokens`); no prompt or completion text is exported.
+**`gen_ai.system` is deprecated** in favour of `gen_ai.provider.name`. Both are emitted
+in 0.4.2 and `gen_ai.system` is removed in a later release, so move any trace dashboard
+or query over to `gen_ai.provider.name` now.
 
 ## 8. What to alert on
 
@@ -201,9 +211,10 @@ Full metric set and trace configuration:
   model added today) is refused from then on. Existing series keep updating, so
   nothing looks broken until someone goes looking for the new project's numbers and
   they aren't there.
-- **Budget exhaustion approaching.** There's no "remaining budget" gauge; watch
-  `ragmux_limits_denied_total{reason=~"budget_daily|budget_monthly"}` trending up for
-  a project instead — by the time it's non-zero, requests are already being turned
+- **Budget exhaustion approaching.** Watch `ragmux_budget_used_ratio{project}`, the share
+  of the project's tightest token budget already used; `RagmuxBudgetNearlyExhausted`
+  fires above `0.9` for five minutes. `ragmux_limits_denied_total{reason=~"budget_daily|budget_monthly"}`
+  is the second signal — by the time it's non-zero, requests are already being turned
   away.
 - **`/readyz`'s schema-ahead `degraded` entry persisting past the deploy window** —
   see [Upgrade](#5-upgrade) above for why this has to be the *schema-ahead* reason
@@ -225,8 +236,8 @@ Full metric reference: [Observability](https://ragmux.com/docs/observability/).
 
 Retention's leader lock is a session-scoped advisory lock — it needs **session
 mode**. In transaction mode the lock can't be held across statements, but every
-retention step is an idempotent `DELETE ... WHERE created_at < cutoff`, so nothing
-breaks; several replicas just each run a redundant pass.
+retention step is an idempotent `DELETE ... WHERE created_at < cutoff`, run in batches
+of 5000 rows per statement, so nothing breaks; several replicas just each run a redundant pass.
 
 pgx v5 (the gateway's driver) prepares and caches statements per connection; in
 transaction mode a cached statement can land on a connection that never prepared it.

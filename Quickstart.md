@@ -25,7 +25,7 @@ exposing it safely.
 ## 2. Create the first administrator
 
 Open <http://localhost:8765/admin/> — an empty database drops you straight into a setup
-form asking for a username and a password (12 characters minimum). Submit it and you're
+form asking for a username and a password (12 characters minimum, 72 bytes maximum). Submit it and you're
 signed in as that administrator; the form stops accepting submissions once any account
 exists.
 

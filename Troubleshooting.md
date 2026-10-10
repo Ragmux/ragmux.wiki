@@ -35,10 +35,16 @@ Every `/v1` error uses the OpenAI-style envelope: `{"error":{"message","type","c
   one it has isn't healthy. Test the connection from the Models screen — see
   [Provider Setup](Provider-Setup).
 - **`502 upstream_error`, or the provider's own status passed through.** A provider
-  error body Ragmux can parse is relayed with that provider's own `type` and `code` —
-  only a 5xx status is forced to `502` on the way through, so a `400` from the provider
-  stays a `400 upstream_error`. A body that can't be parsed, or a transport failure
-  (connection reset, oversized stream), becomes a plain `502 upstream_error` instead. A
+  error body Ragmux can parse is relayed with that provider's own `type` and `code`. A
+  body that can't be parsed (an HTML error page, say) keeps its status too; the message
+  becomes the raw text, cut to 512 bytes, with type `upstream_error`.
+  A 4xx status stays as it is, so a `400` from the provider stays a `400 upstream_error`.
+  Among the 5xx statuses, `503` and `504` are kept too — both mean "retry later" rather
+  than "broken" — and so is Anthropic's `529 overloaded`, which becomes `503`. Any other
+  5xx becomes `502`. Whatever the status, a `Retry-After` the provider sent (seconds or an
+  HTTP date) is passed on to the client; a malformed one is dropped. A transport failure
+  (connection reset, oversized stream) has no upstream status to relay and becomes a plain
+  `502 upstream_error`. A
   request that times out is different again: **`504` with `type: timeout`**, never
   `502`.
 
@@ -63,7 +69,7 @@ Every `/v1` error uses the OpenAI-style envelope: `{"error":{"message","type","c
   administrator can't be demoted or deactivated.
 - **`400`, no code — "you cannot deactivate your own account"** (and its sibling, "you
   cannot delete your own account").
-- **`401 unauthorized`** — not signed in. **`403` `"cross-site request rejected"`** —
+- **`401`, `"authentication required"` (type `unauthorized`)** — not signed in. **`403` `"cross-site request rejected"`** —
   the CSRF check failed. **`403` `"insufficient role"`** — signed in, wrong role for
   this endpoint. A project you're not a member of answers **`404`**, not `403` — so
   membership can't be probed from the error alone.
@@ -88,6 +94,12 @@ The process won't come up:
 - **`METRICS_ENABLED without METRICS_TOKEN would publish per-project usage and spend
   unauthenticated; set METRICS_TOKEN or bind METRICS_LISTEN to a loopback address`.**
   `METRICS_ENABLED=true` refuses to start without one or the other.
+- **`ADMIN_PASSWORD: <reason>; set a stronger one or unset it and use the first-run setup at /admin/`.**
+  Since 0.4.2, an `ADMIN_PASSWORD` that breaks the password rule (at least 12 characters,
+  at most 72 bytes) stops the start when the `users` table is empty, because it would
+  become the installation's only credential; `<reason>` is `password must be at least 12
+  characters` or `password must be at most 72 bytes`. Once any user exists the variable is
+  unused, and a weak value only logs a warning.
 - Any other invalid environment value prints `config: <reason>` and exits `2`.
 
 ## 4. `/readyz` and `/healthz`
@@ -166,7 +178,8 @@ with`](#3-startup-failures) seen at startup — that's a wrong-key mistake here 
 a sign the database is corrupt. Exactly one of `--generate` and `--stdin` is required —
 there is no `--password` flag, since a flag value leaks into `ps` output and shell
 history. By default it also revokes the user's dashboard sessions (`--no-revoke` keeps
-them); add `--revoke-keys` to revoke their API keys too.
+them); add `--revoke-keys` to revoke their API keys too, and `--force` to skip the
+confirmation prompt. Flags may be written before or after the username.
 
 ## 8. Cost shows `none` / metrics froze
 

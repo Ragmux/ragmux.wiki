@@ -120,11 +120,24 @@ docker compose -f docker-compose.paradedb.yml up -d
 Identical to the split layout — same volumes, same environment variables, same
 `ragmux_app` role — with one image swapped: `postgres` is
 `paradedb/paradedb:latest-pg17`, pinned by digest, carrying `pg_search` (BM25) next to
-`pgvector`. **Coming from recipe 3, this is only an image swap and a restart on the
-same `pgdata` volume** — no dump/restore, no reprocessing documents, existing chunks
-and embeddings are untouched. (Coming from recipe 1 or 2 instead, `pgdata` doesn't
-exist yet — see [Moving between layouts](#moving-between-layouts) below.) Set a RAG
-store's `search_backend` to `pg_search` in the dashboard once the database is up.
+`pgvector`. **Coming from recipe 3, this is an image swap and a restart on the same
+`pgdata` volume, plus one manual SQL step** — no dump/restore, no reprocessing
+documents, existing chunks and embeddings are untouched. (Coming from recipe 1 or 2
+instead, `pgdata` doesn't exist yet — see
+[Moving between layouts](#moving-between-layouts) below.)
+
+The Postgres init hooks only run on an empty data volume, so on your existing `pgdata`
+the `pg_search` extension and its grants are not created by the swap. Run the idempotent
+script once, after the new stack is up:
+
+```bash
+docker compose -f docker-compose.paradedb.yml exec postgres \
+  psql -v ON_ERROR_STOP=1 -U ragmux -d ragmux -f /ragmux-init/02-extensions.sql
+```
+
+Skip it and the BM25 backend stays unavailable; stores set to `pg_search` fall back to
+`pgvector`. The extension is detected at startup, so restart the gateway afterwards. Then
+set a RAG store's `search_backend` to `pg_search` in the dashboard.
 Tuning chunking, hybrid search and reranking: [RAG Cookbook](RAG-Cookbook).
 
 **`.env`:** the same three as recipe 3 — `SECRET_KEY`, `POSTGRES_PASSWORD`,
@@ -218,8 +231,9 @@ the `secret.key`-fallback case (no `SECRET_KEY` set on the old all-in-one instal
 
 **Split ↔ ParadeDB (recipe 3 ↔ recipe 4) is the one exception** — both use the same
 `pgdata` volume and the same `ragmux_app` role, so switching between
-`docker-compose.split.yml` and `docker-compose.paradedb.yml` is only an image swap and
-a restart: no dump/restore, no reprocessing documents.
+`docker-compose.split.yml` and `docker-compose.paradedb.yml` is an image swap and a
+restart: no dump/restore, no reprocessing documents. Going from split to ParadeDB adds
+one manual step on the existing volume, running `02-extensions.sql` once (see recipe 4).
 
 ## Which image
 
@@ -302,6 +316,11 @@ Full walkthrough, including which kind of migration breaks this guarantee:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.otel.yml up -d
+# split layout, the usual case with several replicas:
+docker compose -f docker-compose.split.yml -f docker-compose.otel.yml up -d
+# scaled layout (recipe 5):
+docker compose -f docker-compose.split.yml -f docker-compose.scale.yml \
+    -f docker-compose.otel.yml up -d --scale ragmux=3
 ```
 
 Adds an `otel/opentelemetry-collector-contrib` service (config `otel-collector.yaml`)

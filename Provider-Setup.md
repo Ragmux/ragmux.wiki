@@ -63,6 +63,15 @@ Watch out:
   releases under-counted a cached prompt by the size of its own cached prefix. Upgrading
   from 0.3.x, expect budget and metric numbers for cached Anthropic requests to jump —
   nothing changed upstream, only the accounting.
+- **`response_format` is not supported.** `json_schema` and `json_object` are ignored, and
+  the response (streams included) carries
+  `Warning: 299 ragmux "response_format is not supported for anthropic connections; ignored"`.
+  A browser client can read the header when `CORS_ORIGINS` is set.
+- **`stop_reason` is mapped to OpenAI's `finish_reason` set.** `refusal` becomes
+  `content_filter`, `model_context_window_exceeded` becomes `length`, and any other
+  unknown value becomes `stop` (and is logged).
+- **Anthropic's `529 overloaded` reaches the client as `503`**, with the upstream's
+  `Retry-After`. See [Troubleshooting](Troubleshooting#1-gateway-v1-errors).
 
 ## Gemini (`gemini`)
 
@@ -81,6 +90,13 @@ Watch out: tool schemas don't travel unchanged — Gemini accepts a narrower JSO
 dialect than OpenAI's strict mode and rejects what it doesn't recognise, so Ragmux
 rewrites or drops the unsupported parts before sending, lossily by design. Full rewrite
 table: [Providers → Tool schema sanitising](https://ragmux.com/docs/providers/#tool-schema-sanitising).
+
+Two more things to know. `response_format: json_schema` is forwarded as
+`generationConfig.responseSchema`, after the schema is reduced to the subset Gemini
+accepts; a schema left with no properties falls back to JSON mode alone. And Gemini 3
+thinking models attach a signature to a tool call: Ragmux hands it to the client as
+`tool_calls[].ragmux_signature`, and the client has to send it back unchanged on the next
+turn (see [Client Integrations](Client-Integrations)).
 
 ## DeepSeek (`deepseek`)
 
@@ -179,6 +195,14 @@ instead, which shows whether reranking ran or was skipped. See
 (`openai`, `gemini`, `ollama`, `custom_openai`). The rerank types offer neither chat nor
 embeddings — see above. A RAG store needs its own embedding connection: reuse one of a
 chat connection's provider types, or add a dedicated one.
+
+**Embedding width.** A model that returns more than 2000 dimensions is refused — 2000 is
+the widest vector pgvector can put an HNSW index on. Saving a store answers `400` when the
+width can be probed; if the embedding upstream can't be reached at that moment the store
+is saved, and the first ingest fails instead, with the document marked `failed` and the
+reason recorded. Pick a model, or a `dimensions`
+setting, of 2000 or fewer. A store that is already wider keeps working, without an index;
+`ragmux_rag_index_missing` counts those stores.
 
 ## Capabilities
 
