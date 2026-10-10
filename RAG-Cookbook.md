@@ -172,6 +172,58 @@ failed multi-file upload as-is — it re-ingests (and re-embeds) whatever alread
 through before the failure. Reprocessing an existing document never counts against either
 quota — only new uploads do.
 
+## 10. Retrieval without a chat model: `/v1/retrieve`
+
+When your application builds its own prompt — or you want to see exactly what a store
+returns — `POST /v1/retrieve` runs the project's search and hands back the passages with no
+completion step:
+
+```bash
+curl -s localhost:8765/v1/retrieve \
+  -H "Authorization: Bearer sk-proj-..." -H 'Content-Type: application/json' \
+  -d '{"query": "how many vacation days do I get?", "top_k": 5}'
+```
+
+`query` is required; `top_k` (1-50) defaults to the store's own. The store's search mode,
+backend, rerank and distance settings all apply, and a request cannot override them. The
+response carries `hits` (each with `content`, `score`, `distance` and `metadata`), plus
+`mode`, `backend`, `reranked` and `rerank_fallback`, so the same fields the retrieval
+tester shows are available from code. Two things to know:
+
+- **Access follows the key's scopes, not who created it.** A key a viewer minted for the
+  project works if it carries `retrieve`. A project `sk-proj-…` key needs no scope.
+- **It can cost chat tokens.** With `rerank_backend: llm`, the rerank step is a call to the
+  project's chat connection, so a key holding only `retrieve` can cause it; those tokens
+  count against the project's limits. A project without a RAG store answers `400` with
+  code `no_rag_store`.
+
+## 11. Reranking your own candidates: `/v1/rerank`
+
+`POST /v1/rerank` reorders documents *you* send against a query, in Cohere's request and
+response shape, so a Cohere SDK pointed at Ragmux works. It is independent of the store's
+`rerank` setting — use it when candidates come from somewhere else.
+
+```bash
+curl -s localhost:8765/v1/rerank \
+  -H "Authorization: Bearer sk-proj-..." -H 'Content-Type: application/json' \
+  -d '{"query": "vacation days", "top_n": 2,
+       "documents": ["Leave policy: 25 days.", "Parking rules.", {"text": "Sick leave: 10 days."}]}'
+```
+
+Up to 1000 documents, each a string or an object with a `text` string. `results` comes
+back sorted by `relevance_score`, with `index` pointing into your `documents`. The `model`
+field is optional: it names a `rerank` route. Leave it empty, or send the model name of
+the store's `rerank_connection_id` connection, and that connection is used. Which
+connection answers decides how the scores read:
+
+- **`cohere_rerank` / `voyage_rerank`**: scores are the provider's own.
+- **A chat connection**: asked to rank at most 100 documents, and `relevance_score` is
+  derived from rank (`1.0` down to `1/r`), with unranked documents at `0`. Treat it as an
+  order, not a probability.
+
+The endpoint needs the `rerank` scope. A store with no `rerank_connection_id` and no
+matching route has nothing to answer with: `404` with code `model_not_found`.
+
 ## Checklist
 
 Retrieval looking wrong? Work down this list in order:
@@ -190,3 +242,5 @@ Retrieval looking wrong? Work down this list in order:
    available — no reprocess needed, so it's cheap to try.
 8. **Still stuck:** re-check the embedding connection itself — a mismatched or
    degraded embedding model undermines every setting above it.
+9. **Want the passages without the chat model?** Call `/v1/retrieve` (section 10) and
+   compare `hits` against what the prompt got.

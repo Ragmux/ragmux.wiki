@@ -8,8 +8,9 @@ and re-test a saved one anytime with `POST /admin/api/models/{id}/test` (body
 `{"mode":"chat"}` or `{"mode":"embedding"}`); that outcome — reply or embedding
 dimensions, latency, error — is recorded on the connection as `last_test_*`.
 
-Eight provider types. Each section below: when to reach for it, the call that creates it,
-how to check it worked, and the trap specific to that type. The `curl` examples assume
+Nine provider types, plus ready-made presets for three hosted providers. Each section
+below: when to reach for it, the call that creates it, how to check it worked, and the
+trap specific to that type. The `curl` examples assume
 `AUTH="Authorization: Bearer $TOKEN"` is already set, the same way as in
 [Quickstart → Log in over the API](Quickstart#3-log-in-over-the-api).
 
@@ -54,7 +55,7 @@ Verify with `{"mode":"chat"}` — `{"mode":"embedding"}` fails here by design.
 Watch out:
 
 - **No embeddings.** Point a RAG store's `embedding_connection_id` at a different
-  connection (`openai`, `gemini`, `ollama` or `custom_openai`).
+  connection (`openai`, `azure_openai`, `gemini`, `ollama` or `custom_openai`).
 - **Prompt caching.** Send `cache_control` on a content part, a tool, or a system
   message and Ragmux relays it verbatim — where it's allowed to appear is in
   [Providers → Prompt caching](https://ragmux.com/docs/providers/#prompt-caching).
@@ -166,6 +167,69 @@ Watch out: forget the `/v1` and every call 404s against the plain host — unlik
 and `deepseek`, this type does not add it for you. A `base_url` on a private address (a
 Compose service, the Docker host) needs the same SSRF allowlist as Ollama.
 
+## Presets: Mistral, xAI and Groq
+
+When: a hosted provider that speaks the Chat Completions format. These need no adapter of
+their own — a preset is a `custom_openai` connection with a known `base_url`.
+`GET /admin/api/provider-presets` lists them, and the dashboard's new-connection form has a
+**Start from a preset** select that fills in the type, URL and a model name (nothing is
+saved until you press **Save connection**).
+
+To create one over the API, take the preset's `base_url` from that endpoint (or from
+[Providers → Presets](https://ragmux.com/docs/providers/#presets)) and save it as a
+`custom_openai` connection:
+
+```bash
+curl -s localhost:8765/admin/api/models -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "name": "mistral", "provider_type": "custom_openai",
+  "base_url": "https://api.mistral.ai/v1", "api_key": "...", "model_name": "<model-id>"}'
+```
+
+Watch out:
+
+- **Presets only fill in the form.** What you save is an ordinary `custom_openai`
+  connection, so nothing preset-specific exists on the gateway side.
+- **Model names are suggestions.** Any name the provider serves works; take it from the
+  provider's current list.
+- **Every preset needs an API key.**
+- **Presets carry no price.** Until you add the models to the price table under provider
+  type `custom_openai`, usage is counted but cost is zero (`cost_source: "none"`).
+
+The suggested model lists are in
+[Providers → Presets](https://ragmux.com/docs/providers/#presets).
+
+## Azure OpenAI (`azure_openai`)
+
+When: your models are deployed in an Azure OpenAI resource. Put the resource endpoint in
+`base_url` and the *deployment* name you chose in Azure (not the model family) in
+`model_name`; the key goes in `api_key`. How the request is addressed and signed, and how
+to pin an `api-version`, is in
+[Providers → Azure OpenAI](https://ragmux.com/docs/providers/#azure-openai).
+
+```bash
+curl -s localhost:8765/admin/api/models -H "$AUTH" -H 'Content-Type: application/json' -d '{
+  "name": "azure-gpt4o", "provider_type": "azure_openai",
+  "base_url": "https://my-resource.openai.azure.com",
+  "model_name": "my-gpt4o", "api_key": "<azure key>"}'
+```
+
+Without an `api-version` the gateway uses `2024-10-21`; pass another when a newer model or
+preview capability needs it. Verify with `{"mode":"chat"}`, or `{"mode":"embedding"}` when
+the deployment is an embedding model.
+
+Watch out:
+
+- **`model_name` is the deployment name**, not `gpt-4o`. Chat and embedding deployments are
+  separate connections.
+- **`base_url` takes no credentials or fragment** and only one query parameter,
+  `api-version`. A pasted trailing `/` or `/openai` is removed for you.
+- **Private endpoints** (Azure Private Link) need `PRIVATE_UPSTREAM_ALLOWLIST`, like any
+  other private `base_url`.
+- **No built-in prices.** Add the models you use to the price table under provider type
+  `azure_openai`, or cost shows as zero.
+
+Reference: [Providers → Azure OpenAI](https://ragmux.com/docs/providers/#azure-openai).
+
 ## Cohere Rerank (`cohere_rerank`) and Voyage Rerank (`voyage_rerank`)
 
 When: reordering retrieved passages by relevance — nothing else. These two types cannot
@@ -192,9 +256,9 @@ instead, which shows whether reranking ran or was skipped. See
 ## Embedding support at a glance
 
 `anthropic` and `deepseek` don't offer embeddings; every other chat-capable type does
-(`openai`, `gemini`, `ollama`, `custom_openai`). The rerank types offer neither chat nor
-embeddings — see above. A RAG store needs its own embedding connection: reuse one of a
-chat connection's provider types, or add a dedicated one.
+(`openai`, `azure_openai`, `gemini`, `ollama`, `custom_openai`). The rerank types offer
+neither chat nor embeddings — see above. A RAG store needs its own embedding connection:
+reuse one of a chat connection's provider types, or add a dedicated one.
 
 **Embedding width.** A model that returns more than 2000 dimensions is refused — 2000 is
 the widest vector pgvector can put an HNSW index on. Saving a store answers `400` when the

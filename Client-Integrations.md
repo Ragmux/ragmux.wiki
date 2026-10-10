@@ -3,10 +3,15 @@
 ## The idea in one paragraph
 
 Point any OpenAI SDK at Ragmux: swap `base_url` for `http://localhost:8765/v1` and
-`api_key` for a `sk-proj-…` or `sk-user-…` key, and leave everything else as it is. The
-`model` field in your request is echoed back in the response so SDKs that check it stay
-happy, but it never selects the upstream model — the project's connection does. Send
-whatever you're used to sending; a placeholder like `"model": "default"` works fine.
+`api_key` for a `sk-proj-…` or `sk-user-…` key, and leave everything else as it is.
+
+What the `model` field does depends on the project. On a project with no
+[routes](https://ragmux.com/docs/api/#routes), `model` is echoed back in the response so
+SDKs that check it stay happy, but it never selects the upstream model — the project's
+connection does, and a placeholder like `"model": "default"` works fine. Once a project
+has chat routes, `model` is a selector: send a route's name (or the default connection's
+model name, or leave it empty); anything else answers `404` with code `model_not_found`.
+The examples below use `"default"`; on a project with routes, swap in a route name.
 
 ## OpenAI Python SDK
 
@@ -116,19 +121,149 @@ llm = OpenAILike(
 Both take Ragmux for an ordinary OpenAI-compatible endpoint and need nothing else — the
 same streaming caveat as the raw SDKs above still applies underneath either wrapper.
 
-**Embeddings are not available through the gateway yet.** Ragmux does not serve
-`/v1/embeddings` (planned for v0.5), so `OpenAIEmbeddings` (LangChain) and
-`OpenAIEmbedding` (LlamaIndex) pointed at `http://localhost:8765/v1` will fail. Use these
-wrappers for chat only, and embed with a provider's own endpoint. The embedding model a RAG
-store uses is configured inside Ragmux and is separate from anything the client library
-does.
+**Embeddings.** Ragmux serves `POST /v1/embeddings`, so the embeddings wrappers work
+against it as well, provided the key has the `embeddings` scope (a project `sk-proj-…`
+key needs none). `model` is the name of an `embeddings` route; if the project has a RAG store,
+that store's embedding connection answers to its own model name and to an empty `model`.
+Two limits matter to client libraries: `input` must be text — the gateway refuses arrays
+of token ids with `400` — and `dimensions` is not supported (`400`).
+
+LangChain's `OpenAIEmbeddings` tokenizes input by default, which sends token ids. Turn
+that off with `check_embedding_ctx_length=False`, which LangChain's reference documents
+for non-OpenAI endpoints:
+
+```python
+from langchain_openai import OpenAIEmbeddings
+
+embeddings = OpenAIEmbeddings(
+    base_url="http://localhost:8765/v1",
+    api_key="sk-proj-...",
+    model="<embeddings-route-name>",
+    check_embedding_ctx_length=False,
+)
+```
+
+For LlamaIndex, any client that sends plain-text `input` to `/v1/embeddings` works; this
+page does not show a LlamaIndex embeddings class because its model-name handling was not
+checked against LlamaIndex's own reference.
+
+**Retrieval without a chat model.** `POST /v1/retrieve` searches the project's RAG store
+and returns the passages with their scores, with no completion involved. That is the
+endpoint to use when LangChain or LlamaIndex owns the prompt and Ragmux only supplies the
+context. It needs the `retrieve` scope. There is no OpenAI SDK method for it, so call it
+over HTTP:
+
+```python
+import requests
+
+resp = requests.post(
+    "http://localhost:8765/v1/retrieve",
+    headers={"Authorization": "Bearer sk-proj-..."},
+    json={"query": "how many vacation days do I get?", "top_k": 5},
+)
+for hit in resp.json()["hits"]:
+    print(hit["score"], hit["metadata"]["filename"], hit["content"][:80])
+```
+
+`hits` is always an array and is empty when nothing matched; a project without a RAG store
+answers `400` with code `no_rag_store`. The full request and response shape is in the
+[API reference](https://ragmux.com/docs/api/#post-v1retrieve).
+
+## Vercel AI SDK
+
+The AI SDK talks to any OpenAI-compatible server through `@ai-sdk/openai-compatible`. Its
+documentation shows the provider created with a `name`, an `apiKey` and a `baseURL`, with
+chat models from `provider('model-id')` and embedding models from
+`provider.embeddingModel('model-id')`.
+
+```typescript
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const ragmux = createOpenAICompatible({
+  name: 'ragmux',
+  baseURL: 'http://localhost:8765/v1',
+  apiKey: process.env.RAGMUX_API_KEY, // a sk-proj-... or sk-user-... key
+});
+
+const { text } = await generateText({
+  model: ragmux('<chat-route-name>'), // the model field = a chat route's name
+  prompt: 'How many vacation days do I get?',
+});
+```
+
+For embeddings use `ragmux.embeddingModel('<embeddings-route-name>')`. The same
+`model` rule as everywhere else applies: a route name on a project with routes.
+
+## n8n
+
+In the **OpenAI Chat Model** node, create an OpenAI credential with:
+
+- **API Key**: the Ragmux `sk-proj-…` key.
+- **Base URL**: `http://localhost:8765/v1` (use the address n8n can reach; from n8n in
+  Docker that is not `localhost`).
+- **Organization ID**: leave empty.
+
+Then set the node's **Model** to the route name. n8n's documentation says the dropdown is
+loaded from OpenAI and shows only the models available to your account; whether it lists
+Ragmux's routes was not verified, so if a name does not show up, switch the field to an
+expression and type it.
+
+n8n's own credential page lists only the API Key and Organization ID fields. The Base URL
+field and the expression fallback come from third-party gateway guides, not from n8n's
+documentation, so confirm both in your n8n version.
+
+## Open WebUI
+
+Open WebUI's documentation adds an OpenAI-compatible server under **Settings → Admin →
+Connections → Manage OpenAI API Connections → Add Connection**:
+
+- **URL**: `http://localhost:8765/v1`. With Open WebUI in Docker and Ragmux on the host,
+  use `host.docker.internal` instead of `localhost`, as Open WebUI's guide says for any
+  host-side model server.
+- **API Key**: the Ragmux key.
+- **Model IDs**: the **Verify Connection** button calls `/models`; Ragmux answers it with
+  the chat routes' names plus the default connection's model name (without routes, only
+  that model name). If verification fails or a route is missing, type the route name
+  into **Model IDs** and click **+**.
+
+Pick the route from the chat model selector. Open WebUI's docs note that saving a
+connection does not test it, so press **Verify Connection** first.
+
+## LibreChat
+
+LibreChat reads custom endpoints from `librechat.yaml`. Its documentation says an endpoint
+is kept only when `name`, `baseURL`, `apiKey` and `models` are all set, and that `models`
+needs `fetch: true` or a non-empty `default` list. An `apiKey` written as
+`${VARIABLE_NAME}` is read from LibreChat's `.env`; if the variable is missing, messages
+fail with `Missing API Key for <endpoint>`.
+
+```yaml
+endpoints:
+  custom:
+    - name: 'Ragmux'
+      apiKey: '${RAGMUX_API_KEY}'
+      baseURL: 'http://localhost:8765/v1'
+      models:
+        default: ['<chat-route-name>'] # the model field = a chat route's name
+        fetch: false
+      titleConvo: true
+      titleModel: '<chat-route-name>'
+      modelDisplayLabel: 'Ragmux'
+```
+
+This page uses `fetch: false` with an explicit `default` list. LibreChat's documentation
+does not say how `fetch: true` gets its models, so whether it reads Ragmux's
+`GET /v1/models` was not verified.
 
 ## Other OpenAI-compatible providers (`custom_openai`)
 
 Mistral, xAI and Groq all speak the Chat Completions wire format, so each is one
-`custom_openai` connection. `base_url` is used exactly as given, so include the version
-path. The URLs below are taken from each provider's own documentation as of 2026-10-01;
-replace `<model-id>` with a model name from the provider's current list.
+`custom_openai` connection (the same three are offered as presets, see [Provider
+Setup](Provider-Setup#presets-mistral-xai-and-groq)). `base_url` is used exactly as given,
+so include the version path. The URLs below are taken from each provider's own
+documentation as of 2026-10-01; replace `<model-id>` with a model name from the provider's
+current list.
 
 ```bash
 # Mistral
