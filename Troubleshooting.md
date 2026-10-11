@@ -21,7 +21,7 @@ Every `/v1` error uses the OpenAI-style envelope: `{"error":{"message","type","c
 - **`400 project_required`.** The key is granted to more than one project and none was
   named. The `X-Ragmux-Projects` response header lists the names to choose from.
 - **`403 insufficient_scope`.** The key's scope doesn't cover this call. Gateway keys
-  carry `chat` and `models`; management keys carry `read`, `write`, `admin` and `keys`.
+  carry `chat`, `models`, `embeddings`, `retrieve` and `rerank`; management keys carry `read`, `write`, `admin` and `keys`.
 - **`429` with `rate_limit_rpm` / `rate_limit_tpm`** (`type: rate_limit_exceeded`) **or
   `budget_daily` / `budget_monthly`** (`type: insufficient_quota`). The `scope` field
   says which layer rejected it — `project` or `key` — whichever is tighter. A

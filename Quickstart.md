@@ -68,8 +68,10 @@ curl -s localhost:8765/admin/api/projects -H "$AUTH" -H 'Content-Type: applicati
 
 ## 6. Make the first call
 
-The project's `sk-proj-…` key authenticates against the OpenAI-compatible surface. The
-`model` field is echoed back but the project decides which model actually answers.
+The project's `sk-proj-…` key authenticates against the OpenAI-compatible surface. While
+the project has no chat routes, the `model` field is echoed back and the project decides which
+model actually answers, so any placeholder works. Once you add a chat route, `model`
+becomes a selector (see [Client Integrations](Client-Integrations)).
 
 ```bash
 curl -N localhost:8765/v1/chat/completions \

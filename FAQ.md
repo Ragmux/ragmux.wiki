@@ -9,10 +9,18 @@ the one PostgreSQL the gateway already needs. One dependency to back up, run mig
 against and reason about — see [Architecture Overview](Architecture-Overview).
 
 ## Why is my `model` field ignored?
-The project picks the model it's wired to; whatever you send in `model` is only echoed
-back in the response, OpenAI-client libraries expect that field to round-trip. Point a
-different model at the request by pointing the project at a different model connection
-— [Provider Setup](Provider-Setup).
+It depends on whether the project has chat routes. On a project **without chat routes** the
+project picks the model it's wired to; whatever you send in `model` is only echoed back
+in the response, because OpenAI-client libraries expect that field to round-trip. To get a
+different model, point the project at a different model connection — [Provider
+Setup](Provider-Setup) — or add a route.
+
+Once a project has **chat routes**, `model` is a selector: send a route's name, the
+default connection's model name, or leave it empty. Anything else is a `404` with code
+`model_not_found`, so a client that kept sending a placeholder like `"default"` starts
+failing the moment the first route is added. Details in
+[Routes](https://ragmux.com/docs/api/#routes) and
+[Routing](https://ragmux.com/docs/providers/#routing).
 
 ## Is the cost figure a bill?
 No. It's an estimate from the price table, shown everywhere cost appears. See
